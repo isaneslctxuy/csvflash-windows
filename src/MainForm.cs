@@ -15,9 +15,10 @@ namespace CSVFlash
         private readonly CsvIndexEngine _engine = new CsvIndexEngine();
         private List<int> _filteredRows = null;
         private LicenseStatus _license = new LicenseStatus();
+        private float _dpiScale = 1.0f;
 
         private Panel _topBar;
-        private Panel _filterBar;
+        private FlowLayoutPanel _filterBar;
         private DataGridView _grid;
         private Label _emptyHint;
         private StatusStrip _statusStrip;
@@ -34,6 +35,10 @@ namespace CSVFlash
 
         public MainForm(string initialFile)
         {
+            using (Graphics g = CreateGraphics())
+            {
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
+            }
             _license = LicenseManager.LoadCached();
             InitializeUi();
             UpdateProBadge();
@@ -44,12 +49,18 @@ namespace CSVFlash
             }
         }
 
+        private int S(int px)
+        {
+            return (int)Math.Round(px * _dpiScale);
+        }
+
         private void InitializeUi()
         {
+            AutoScaleMode = AutoScaleMode.None;
             Text = "CSVFlash — Fast Offline Large CSV Viewer, Cleaner & Exporter";
-            Width = 1220;
-            Height = 760;
-            MinimumSize = new Size(920, 560);
+            Width = Math.Min(S(1240), Screen.PrimaryScreen.WorkingArea.Width - S(40));
+            Height = Math.Min(S(760), Screen.PrimaryScreen.WorkingArea.Height - S(40));
+            MinimumSize = new Size(S(880), S(520));
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9.5f);
@@ -57,74 +68,96 @@ namespace CSVFlash
             DragEnter += OnDragEnterFile;
             DragDrop += OnDragDropFile;
 
-            // 1. Top Dark Slate Toolbar
+            // 1. Top Dark Slate Toolbar (DPI-adaptive FlowLayoutPanel + Right-docked Pro CTA)
             _topBar = new Panel();
             _topBar.Dock = DockStyle.Top;
-            _topBar.Height = 56;
+            _topBar.Height = S(58);
             _topBar.BackColor = Color.FromArgb(15, 23, 42);
-            _topBar.Padding = new Padding(12, 10, 12, 10);
+            _topBar.Padding = new Padding(S(12), S(10), S(12), S(10));
+
+            Panel rightBox = new Panel();
+            rightBox.Dock = DockStyle.Right;
+            rightBox.AutoSize = true;
+            rightBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            rightBox.BackColor = Color.Transparent;
+            rightBox.Padding = new Padding(S(8), 0, 0, 0);
+
+            _btnPro = MakeTopBtn("Unlock Pro ($9.90)", Color.FromArgb(20, 184, 166), Color.FromArgb(4, 47, 46));
+            _btnPro.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            _btnPro.Padding = new Padding(S(14), S(6), S(14), S(6));
+            _btnPro.Margin = new Padding(0);
+            _btnPro.Dock = DockStyle.Fill;
+            _btnPro.Click += delegate { ShowLicenseDialog(); };
+            rightBox.Controls.Add(_btnPro);
+
+            FlowLayoutPanel leftFlow = new FlowLayoutPanel();
+            leftFlow.Dock = DockStyle.Fill;
+            leftFlow.FlowDirection = FlowDirection.LeftToRight;
+            leftFlow.WrapContents = false;
+            leftFlow.BackColor = Color.Transparent;
+            leftFlow.Margin = new Padding(0);
+            leftFlow.Padding = new Padding(0);
 
             Label lblBrand = new Label();
             lblBrand.Text = "CSVFlash";
             lblBrand.ForeColor = Color.FromArgb(45, 212, 191);
             lblBrand.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
             lblBrand.AutoSize = true;
-            lblBrand.Location = new Point(14, 15);
-            _topBar.Controls.Add(lblBrand);
+            lblBrand.Margin = new Padding(0, S(5), S(16), 0);
+            leftFlow.Controls.Add(lblBrand);
 
-            int x = 118;
-            Button btnOpen = MakeTopBtn("Open CSV", x, 92, Color.FromArgb(30, 41, 59), Color.White);
+            Button btnOpen = MakeTopBtn("Open CSV", Color.FromArgb(30, 41, 59), Color.White);
             btnOpen.Click += delegate { PromptOpenFile(); };
-            _topBar.Controls.Add(btnOpen); x += 100;
+            leftFlow.Controls.Add(btnOpen);
 
-            Button btnExportCsv = MakeTopBtn("CSV / JSON", x, 96, Color.FromArgb(30, 41, 59), Color.White);
+            Button btnExportCsv = MakeTopBtn("CSV / JSON", Color.FromArgb(30, 41, 59), Color.White);
             btnExportCsv.Click += delegate { HandleExportCsvOrJson(); };
-            _topBar.Controls.Add(btnExportCsv); x += 104;
+            leftFlow.Controls.Add(btnExportCsv);
 
-            Button btnXlsx = MakeTopBtn("Excel .xlsx", x, 92, Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
+            Button btnXlsx = MakeTopBtn("Excel .xlsx", Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
             btnXlsx.Click += delegate { HandleExportXlsx(); };
-            _topBar.Controls.Add(btnXlsx); x += 100;
+            leftFlow.Controls.Add(btnXlsx);
 
-            Button btnSql = MakeTopBtn("SQL Script", x, 88, Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
+            Button btnSql = MakeTopBtn("SQL Script", Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
             btnSql.Click += delegate { HandleExportSql(); };
-            _topBar.Controls.Add(btnSql); x += 96;
+            leftFlow.Controls.Add(btnSql);
 
-            Button btnDedup = MakeTopBtn("Deduplicate", x, 96, Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
+            Button btnDedup = MakeTopBtn("Deduplicate", Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
             btnDedup.Click += delegate { HandleDeduplicate(); };
-            _topBar.Controls.Add(btnDedup); x += 104;
+            leftFlow.Controls.Add(btnDedup);
 
-            Button btnSplit = MakeTopBtn("Split File", x, 84, Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
+            Button btnSplit = MakeTopBtn("Split File", Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
             btnSplit.Click += delegate { HandleSplitFile(); };
-            _topBar.Controls.Add(btnSplit); x += 92;
+            leftFlow.Controls.Add(btnSplit);
 
-            Button btnStats = MakeTopBtn("Col Stats", x, 84, Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
+            Button btnStats = MakeTopBtn("Col Stats", Color.FromArgb(30, 41, 59), Color.FromArgb(226, 232, 240));
             btnStats.Click += delegate { HandleColumnStats(); };
-            _topBar.Controls.Add(btnStats);
+            leftFlow.Controls.Add(btnStats);
 
-            _btnPro = MakeTopBtn("Unlock Pro ($9.90)", 0, 152, Color.FromArgb(20, 184, 166), Color.FromArgb(4, 47, 46));
-            _btnPro.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnPro.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnPro.Location = new Point(_topBar.Width - 166, 11);
-            _btnPro.Click += delegate { ShowLicenseDialog(); };
-            _topBar.Controls.Add(_btnPro);
+            _topBar.Controls.Add(leftFlow);
+            _topBar.Controls.Add(rightBox);
 
-            // 2. Filter & Encoding Bar
-            _filterBar = new Panel();
+            // 2. Filter & Encoding Bar (DPI-adaptive FlowLayoutPanel — zero overlap at 100%-200% DPI)
+            _filterBar = new FlowLayoutPanel();
             _filterBar.Dock = DockStyle.Top;
-            _filterBar.Height = 46;
+            _filterBar.AutoSize = true;
+            _filterBar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _filterBar.FlowDirection = FlowDirection.LeftToRight;
+            _filterBar.WrapContents = true;
             _filterBar.BackColor = Color.FromArgb(248, 250, 252);
+            _filterBar.Padding = new Padding(S(12), S(8), S(12), S(8));
             _filterBar.BorderStyle = BorderStyle.FixedSingle;
 
             Label lblSearch = new Label();
             lblSearch.Text = "Search:";
             lblSearch.AutoSize = true;
-            lblSearch.Location = new Point(14, 13);
             lblSearch.ForeColor = Color.FromArgb(51, 65, 85);
+            lblSearch.Margin = new Padding(0, S(6), S(6), S(4));
             _filterBar.Controls.Add(lblSearch);
 
             _txtSearch = new TextBox();
-            _txtSearch.Location = new Point(70, 10);
-            _txtSearch.Width = 240;
+            _txtSearch.Width = S(210);
+            _txtSearch.Margin = new Padding(0, S(3), S(8), S(3));
             _txtSearch.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ApplyFilter(); }
@@ -133,45 +166,51 @@ namespace CSVFlash
 
             _cmbFilterCol = new ComboBox();
             _cmbFilterCol.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbFilterCol.Location = new Point(318, 10);
-            _cmbFilterCol.Width = 170;
+            _cmbFilterCol.Width = S(160);
+            _cmbFilterCol.Margin = new Padding(0, S(3), S(8), S(3));
             _cmbFilterCol.Items.Add("All Columns");
             _cmbFilterCol.SelectedIndex = 0;
             _filterBar.Controls.Add(_cmbFilterCol);
 
             Button btnFilter = new Button();
             btnFilter.Text = "Filter";
+            btnFilter.AutoSize = true;
+            btnFilter.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            btnFilter.Padding = new Padding(S(10), S(3), S(10), S(3));
+            btnFilter.Margin = new Padding(0, S(2), S(6), S(2));
             btnFilter.FlatStyle = FlatStyle.Flat;
             btnFilter.BackColor = Color.FromArgb(15, 23, 42);
             btnFilter.ForeColor = Color.White;
             btnFilter.FlatAppearance.BorderSize = 0;
-            btnFilter.Size = new Size(68, 25);
-            btnFilter.Location = new Point(496, 9);
+            btnFilter.Cursor = Cursors.Hand;
             btnFilter.Click += delegate { ApplyFilter(); };
             _filterBar.Controls.Add(btnFilter);
 
             Button btnClear = new Button();
             btnClear.Text = "Reset";
+            btnClear.AutoSize = true;
+            btnClear.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            btnClear.Padding = new Padding(S(10), S(3), S(10), S(3));
+            btnClear.Margin = new Padding(0, S(2), S(18), S(2));
             btnClear.FlatStyle = FlatStyle.Flat;
             btnClear.BackColor = Color.White;
             btnClear.ForeColor = Color.FromArgb(51, 65, 85);
             btnClear.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            btnClear.Size = new Size(64, 25);
-            btnClear.Location = new Point(570, 9);
+            btnClear.Cursor = Cursors.Hand;
             btnClear.Click += delegate { _txtSearch.Text = ""; ApplyFilter(); };
             _filterBar.Controls.Add(btnClear);
 
             Label lblDelim = new Label();
             lblDelim.Text = "Delimiter:";
             lblDelim.AutoSize = true;
-            lblDelim.Location = new Point(660, 13);
             lblDelim.ForeColor = Color.FromArgb(71, 85, 105);
+            lblDelim.Margin = new Padding(0, S(6), S(6), S(4));
             _filterBar.Controls.Add(lblDelim);
 
             _cmbDelimiter = new ComboBox();
             _cmbDelimiter.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbDelimiter.Location = new Point(730, 10);
-            _cmbDelimiter.Width = 105;
+            _cmbDelimiter.Width = S(122);
+            _cmbDelimiter.Margin = new Padding(0, S(3), S(16), S(3));
             _cmbDelimiter.Items.AddRange(new object[] { "Auto", "Comma (,)", "Semicolon (;)", "Tab (\\t)", "Pipe (|)" });
             _cmbDelimiter.SelectedIndex = 0;
             _cmbDelimiter.SelectedIndexChanged += delegate { ReloadWithCurrentSettings(); };
@@ -180,14 +219,14 @@ namespace CSVFlash
             Label lblEnc = new Label();
             lblEnc.Text = "Encoding:";
             lblEnc.AutoSize = true;
-            lblEnc.Location = new Point(850, 13);
             lblEnc.ForeColor = Color.FromArgb(71, 85, 105);
+            lblEnc.Margin = new Padding(0, S(6), S(6), S(4));
             _filterBar.Controls.Add(lblEnc);
 
             _cmbEncoding = new ComboBox();
             _cmbEncoding.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbEncoding.Location = new Point(920, 10);
-            _cmbEncoding.Width = 115;
+            _cmbEncoding.Width = S(136);
+            _cmbEncoding.Margin = new Padding(0, S(3), S(4), S(3));
             _cmbEncoding.Items.AddRange(new object[] { "UTF-8", "GBK (Chinese)", "Windows-1252" });
             _cmbEncoding.SelectedIndex = 0;
             _cmbEncoding.SelectedIndexChanged += delegate { ReloadWithCurrentSettings(); };
@@ -196,6 +235,7 @@ namespace CSVFlash
             // 3. Status Strip
             _statusStrip = new StatusStrip();
             _statusStrip.BackColor = Color.FromArgb(241, 245, 249);
+            _statusStrip.Padding = new Padding(S(6), S(2), S(10), S(2));
             _statusMain = new ToolStripStatusLabel("Ready — Drop any large CSV/TSV file here (100% offline)");
             _statusMain.Spring = true;
             _statusMain.TextAlign = ContentAlignment.MiddleLeft;
@@ -212,7 +252,7 @@ namespace CSVFlash
             _grid.AllowUserToAddRows = false;
             _grid.AllowUserToDeleteRows = false;
             _grid.AllowUserToResizeRows = false;
-            _grid.RowHeadersWidth = 68;
+            _grid.RowHeadersWidth = S(72);
             _grid.BackgroundColor = Color.White;
             _grid.BorderStyle = BorderStyle.None;
             _grid.GridColor = Color.FromArgb(226, 232, 240);
@@ -221,16 +261,15 @@ namespace CSVFlash
             _grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(30, 41, 59);
             _grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
             _grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _grid.ColumnHeadersHeight = 34;
+            _grid.ColumnHeadersHeight = S(36);
             _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(204, 251, 241);
             _grid.DefaultCellStyle.SelectionForeColor = Color.FromArgb(15, 23, 42);
             _grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
-            _grid.RowTemplate.Height = 26;
+            _grid.RowTemplate.Height = S(28);
             _grid.CellValueNeeded += OnGridCellValueNeeded;
             _grid.RowPostPaint += OnGridRowPostPaint;
 
-            // Enable DoubleBuffering on DataGridView for butter-smooth scrolling
             PropertyInfo pi = typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic);
             if (pi != null) pi.SetValue(_grid, true, null);
 
@@ -252,12 +291,14 @@ namespace CSVFlash
             Controls.Add(_statusStrip);
         }
 
-        private static Button MakeTopBtn(string text, int x, int width, Color back, Color fore)
+        private Button MakeTopBtn(string text, Color back, Color fore)
         {
             Button b = new Button();
             b.Text = text;
-            b.Location = new Point(x, 11);
-            b.Size = new Size(width, 34);
+            b.AutoSize = true;
+            b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            b.Padding = new Padding(S(10), S(6), S(10), S(6));
+            b.Margin = new Padding(0, S(1), S(8), S(1));
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderSize = 0;
             b.BackColor = back;
@@ -327,8 +368,8 @@ namespace CSVFlash
         {
             switch (_cmbEncoding.SelectedIndex)
             {
-                case 1: return Encoding.GetEncoding(936); // GBK
-                case 2: return Encoding.GetEncoding(1252); // Windows-1252
+                case 1: return Encoding.GetEncoding(936);
+                case 2: return Encoding.GetEncoding(1252);
                 default: return new UTF8Encoding(false);
             }
         }
@@ -368,7 +409,7 @@ namespace CSVFlash
                     col.Name = "c" + c;
                     col.HeaderText = _engine.Headers[c];
                     col.SortMode = DataGridViewColumnSortMode.NotSortable;
-                    col.Width = 140;
+                    col.Width = S(145);
                     _grid.Columns.Add(col);
                     _cmbFilterCol.Items.Add(_engine.Headers[c]);
                 }
@@ -411,7 +452,7 @@ namespace CSVFlash
             string numStr = displayNum.ToString(CultureInfo.InvariantCulture);
             using (SolidBrush br = new SolidBrush(Color.FromArgb(100, 116, 139)))
             {
-                e.Graphics.DrawString(numStr, _grid.Font, br, e.RowBounds.Location.X + 8, e.RowBounds.Location.Y + 4);
+                e.Graphics.DrawString(numStr, _grid.Font, br, e.RowBounds.Location.X + S(8), e.RowBounds.Location.Y + S(4));
             }
         }
 
@@ -634,8 +675,10 @@ namespace CSVFlash
         {
             using (Form dlg = new Form())
             {
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                dlg.Font = new Font("Segoe UI", 9.5f);
                 dlg.Text = "CSVFlash Pro — Lifetime Activation ($9.90)";
-                dlg.Size = new Size(490, 290);
+                dlg.ClientSize = new Size(S(500), S(265));
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.MaximizeBox = false;
@@ -646,44 +689,52 @@ namespace CSVFlash
                 info.Text = _license.IsPro
                     ? "CSVFlash Pro is active on this PC.\r\nKey: " + _license.LicenseKey
                     : "Unlock unlimited exports, native Excel (.xlsx), SQL scripts, CSV chunk splitting, and row deduplication forever for a single $9.90 payment.";
-                info.Location = new Point(20, 18);
-                info.Size = new Size(435, 58);
+                info.Location = new Point(S(20), S(18));
+                info.Size = new Size(S(460), S(62));
                 dlg.Controls.Add(info);
 
                 Label lblKey = new Label();
                 lblKey.Text = "Creem License Key:";
-                lblKey.Location = new Point(20, 86);
+                lblKey.Location = new Point(S(20), S(88));
                 lblKey.AutoSize = true;
                 dlg.Controls.Add(lblKey);
 
                 TextBox txtKey = new TextBox();
-                txtKey.Location = new Point(20, 110);
-                txtKey.Size = new Size(435, 26);
+                txtKey.Location = new Point(S(20), S(114));
+                txtKey.Size = new Size(S(460), S(28));
                 txtKey.Text = _license.LicenseKey ?? "";
                 dlg.Controls.Add(txtKey);
 
                 Label lblStatus = new Label();
-                lblStatus.Location = new Point(20, 146);
-                lblStatus.Size = new Size(435, 36);
+                lblStatus.Location = new Point(S(20), S(150));
+                lblStatus.Size = new Size(S(460), S(40));
                 lblStatus.ForeColor = Color.FromArgb(15, 118, 110);
                 dlg.Controls.Add(lblStatus);
 
+                FlowLayoutPanel btnRow = new FlowLayoutPanel();
+                btnRow.Location = new Point(S(20), S(202));
+                btnRow.Size = new Size(S(460), S(44));
+                btnRow.FlowDirection = FlowDirection.LeftToRight;
+                btnRow.WrapContents = false;
+
                 Button btnBuy = new Button();
                 btnBuy.Text = "Buy Lifetime Pro ($9.90)";
-                btnBuy.Location = new Point(20, 196);
-                btnBuy.Size = new Size(195, 36);
+                btnBuy.AutoSize = true;
+                btnBuy.Padding = new Padding(S(12), S(6), S(12), S(6));
+                btnBuy.Margin = new Padding(0, 0, S(10), 0);
                 btnBuy.FlatStyle = FlatStyle.Flat;
                 btnBuy.BackColor = Color.FromArgb(20, 184, 166);
                 btnBuy.ForeColor = Color.FromArgb(4, 47, 46);
                 btnBuy.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
                 btnBuy.FlatAppearance.BorderSize = 0;
                 btnBuy.Click += delegate { Process.Start(new ProcessStartInfo(LicenseManager.CreemCheckoutUrl) { UseShellExecute = true }); };
-                dlg.Controls.Add(btnBuy);
+                btnRow.Controls.Add(btnBuy);
 
                 Button btnActivate = new Button();
                 btnActivate.Text = "Verify & Activate";
-                btnActivate.Location = new Point(230, 196);
-                btnActivate.Size = new Size(135, 36);
+                btnActivate.AutoSize = true;
+                btnActivate.Padding = new Padding(S(12), S(6), S(12), S(6));
+                btnActivate.Margin = new Padding(0, 0, S(10), 0);
                 btnActivate.FlatStyle = FlatStyle.Flat;
                 btnActivate.BackColor = Color.FromArgb(15, 23, 42);
                 btnActivate.ForeColor = Color.White;
@@ -704,15 +755,16 @@ namespace CSVFlash
                         dlg.Close();
                     }
                 };
-                dlg.Controls.Add(btnActivate);
+                btnRow.Controls.Add(btnActivate);
 
                 Button btnClose = new Button();
                 btnClose.Text = "Close";
-                btnClose.Location = new Point(375, 196);
-                btnClose.Size = new Size(80, 36);
+                btnClose.AutoSize = true;
+                btnClose.Padding = new Padding(S(12), S(6), S(12), S(6));
                 btnClose.Click += delegate { dlg.Close(); };
-                dlg.Controls.Add(btnClose);
+                btnRow.Controls.Add(btnClose);
 
+                dlg.Controls.Add(btnRow);
                 dlg.ShowDialog(this);
             }
         }
@@ -721,16 +773,18 @@ namespace CSVFlash
         {
             using (Form f = new Form())
             {
+                f.AutoScaleMode = AutoScaleMode.None;
+                f.Font = new Font("Segoe UI", 9.5f);
                 f.Text = title;
-                f.Size = new Size(400, 170);
+                f.ClientSize = new Size(S(420), S(145));
                 f.FormBorderStyle = FormBorderStyle.FixedDialog;
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.MaximizeBox = false;
                 f.MinimizeBox = false;
-                Label l = new Label { Text = label, Location = new Point(16, 16), Size = new Size(350, 24) };
-                TextBox t = new TextBox { Text = defaultVal, Location = new Point(16, 46), Size = new Size(350, 26) };
-                Button ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(206, 86), Size = new Size(76, 30) };
-                Button cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(290, 86), Size = new Size(76, 30) };
+                Label l = new Label { Text = label, Location = new Point(S(16), S(16)), Size = new Size(S(388), S(26)) };
+                TextBox t = new TextBox { Text = defaultVal, Location = new Point(S(16), S(48)), Size = new Size(S(388), S(28)) };
+                Button ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true, Padding = new Padding(S(14), S(4), S(14), S(4)), Location = new Point(S(230), S(92)) };
+                Button cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, Padding = new Padding(S(12), S(4), S(12), S(4)), Location = new Point(S(318), S(92)) };
                 f.Controls.AddRange(new Control[] { l, t, ok, cancel });
                 f.AcceptButton = ok;
                 f.CancelButton = cancel;
